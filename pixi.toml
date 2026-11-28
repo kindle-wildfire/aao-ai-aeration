@@ -1,7 +1,8 @@
+
 [workspace]
 authors = ["梁云泽 <kimdle_wlidfire@outlook.com>"]
 name = "aao-aiaeration"
-channels = ["conda-forge", "pytorch"]
+channels = ["conda-forge"]
 platforms = [
     { platform = "linux-64", cuda = "13.3" },
 ]
@@ -10,7 +11,7 @@ version = "0.1.0"
 [tasks]
 
 [dependencies]
-protobuf = ">=5.26.1,<6"   # 新增：让 Conda 安装兼容版本
+protobuf = ">=5.26.1,<6"
 python = "3.12.*"
 numpy = "*"
 pandas = ">=1.4.3,<3"
@@ -19,7 +20,10 @@ xgboost = "*"
 matplotlib = "*"
 seaborn = "*"
 streamlit = "*"
-pytorch = "*"
+
+# 关键修改：使用 GPU 版本
+pytorch-gpu = "*"
+
 tqdm = "*"
 tenacity = ">=7,<9"
 pip = ">=24,<26"
