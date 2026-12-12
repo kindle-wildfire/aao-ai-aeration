@@ -15,7 +15,7 @@ os.environ["no_proxy"] = "127.0.0.1,localhost"
 mlflow.set_tracking_uri("http://127.0.0.1:5000")
 
 # 2. 从 run 注册模型
-model_uri = f"models:/m-{run_id}"
+model_uri = f"runs:/{run_id}/model"
 result = mlflow.register_model(
     model_uri,
     "aao_model",
@@ -46,7 +46,8 @@ with open("reports/registered_version.json", "w") as f:
             "version": result.version,
             "run_id": run_id,
             "data_version": data_version,
-        },
+            "model_version":result.version
+            },
         f,
         indent=2,
     )

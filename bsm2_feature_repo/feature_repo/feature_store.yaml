@@ -1,0 +1,13 @@
+project: aao_bsm2
+registry: data/registry.db
+provider: local
+online_store:
+    path: data/online_store.db
+entity_key_serialization_version: 2
+
+# 顶层声明 batch_engine，直接使用 "local" 即可，
+# 它会走 LocalComputeEngine 路径，避免 Dask 的多进程内存爆炸。
+batch_engine: local
+
+offline_store:
+    type: file

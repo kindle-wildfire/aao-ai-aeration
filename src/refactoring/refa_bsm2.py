@@ -39,9 +39,16 @@ class refa_bsm2(BSM2OLEM):
             tempmodel: bool = False,
             activate: bool = False,
         ):
+        # 为了得到nh数据
+        
         super().__init__(
                     data_in=data_in,timestep=timestep,endtime=endtime,evaltime=evaltime,
                     tempmodel=tempmodel,activate=activate,data_out=data_out,)
+        self.s_nh_eff_all = np.full(
+                    len(self.simtime),
+                    np.nan,
+                    dtype=np.float64
+                )
         # 保持一致
     def _update_klas(self, i: int) -> None:
     # 1) 提取控制输入
@@ -69,9 +76,10 @@ class refa_bsm2(BSM2OLEM):
             """
     
             self._update_klas(i)
-    
+            
             super().step(i)
-    
+            
+            self.s_nh_eff_all[i] = self.y_eff[SNH]
             # Needs to be stabilized before running the simulation because of gas management
             if self.stabilized:
                 # Energy Management

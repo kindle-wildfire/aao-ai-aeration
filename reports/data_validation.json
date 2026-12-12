@@ -1,1 +1,1 @@
-{"time": 1795156230.1044793, "success_percent": 100.0, "evaluated_expectations": 13, "successful_expectations": 13, "batch_id": "pandas_source-gym_data"}
+{"success": true, "time": 1796803806.9364364, "success_percent": 100.0, "evaluated_expectations": 19, "successful_expectations": 19, "batch_id": "pandas_source-gym_data"}
