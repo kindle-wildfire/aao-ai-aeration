@@ -11,20 +11,16 @@ import mlflow
 import mlflow.pytorch
 import joblib
 from src.model.network import SW, LSTMModel
-# 🌟 彻底绕过 Feast 的 Dask 引擎，直接读取它底层的 Parquet 文件
-FEAST_PARQUET_PATH = "data/raw/open_loop_data.csv"
-MODEL_DIR = "models/data_pro"
+import tomllib
+with open("config.toml", "rb") as f:
+    cfg = tomllib.load(f)
+FEAST_PARQUET_PATH = cfg["FEAST_PARQUET_PATH"]
+MODEL_DIR = cfg["MODEL_DIR"]
+input_par = cfg["input_par"]
+params = cfg["params"]
+opt_par = cfg["opt_par"]
+col_dic = cfg["col_dic"]
 
-input_par = {"l": 10, "h": 10}
-params = {"state_size": 17, "control_size": 3, "controlled_size": 3, "hidden_size": 10}
-opt_par = {"lr": 1e-4, "weight_decay": 1e-3}
-
-col_dic = {
-    "State": ["s_nh_eff", "s_o1", "s_nh1", "s_no1", "s_o2", "s_nh2", "s_no2", "s_o3", "s_nh3", "s_no3", "s_o4", "s_nh4", "s_no4", "s_o5", "s_nh5", "s_no5"],
-    "Control": ["kla3", "kla4", "kla5"],
-    "Disturbance": ["el_price"],
-    "Controlled": ["s_nh_eff", "chp1_el_kW", "chp2_el_kW"]
-}
 os.environ["NO_PROXY"] = "127.0.0.1,localhost"
 os.environ["no_proxy"] = "127.0.0.1,localhost"
 import yaml
@@ -33,8 +29,8 @@ with open("data/raw/open_loop_data.csv.dvc") as f:
     metadata = yaml.safe_load(f)["outs"][-1]["md5"]
 
 def main():
-    mlflow.set_tracking_uri("http://127.0.0.1:5000")
-    mlflow.set_experiment("aao_feast")
+    mlflow.set_tracking_uri(cfg["tracking_uri"])
+    mlflow.set_experiment(cfg["run_name"])
     
 
     device = torch.device("cuda:0" if torch.cuda.is_available() else "cpu")

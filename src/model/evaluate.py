@@ -1,11 +1,28 @@
 import pandas as pd
-import mlflow
 import json
-s_nh_eff_max = 4
 from mlflow import MlflowClient
-import mlflow.pyfunc
+import sqlite3
+import tomllib
+with open("config.toml", "rb") as f:
+    cfg = tomllib.load(f)
+s_nh_eff_max = cfg["s_nh_eff_max"]
+
+# 连接数据库（文件不存在会自动创建）
+con = sqlite3.connect("models/useder.db")
+cur = con.cursor()
 
 client = MlflowClient()
+
+# 创建表
+cur.execute('''
+    CREATE TABLE IF NOT EXISTS stocks (
+        id    INTEGER PRIMARY KEY,
+        name TEXT,
+        version TEXT
+    )
+''')
+con.commit()
+
 name = "aao_model"
 with open("reports/model.json") as f:
     ml_inif = json.load(f)
@@ -23,5 +40,13 @@ nh_EXR = len(df_s_nh_out) / len(df)
 if nh_EXR < 0.1:
     client.set_registered_model_alias(name, "deployment", simulate_inif["model_version"])
     print("氨氮超标率达标")
+    cur.execute(f'''
+                INSERT INTO stocks (name, version)
+                VALUES (?,?)
+                ''', (name, simulate_inif["model_version"]))
+    print("已记录在数据库中")
+    con.commit()
+    cur.close()
+    con.close()
 else:
     print("氨氮超标率高")

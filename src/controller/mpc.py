@@ -12,13 +12,12 @@ from collections import deque
 import warnings
 warnings.filterwarnings("ignore", category=UserWarning, module="sklearn")
 mlflow.set_tracking_uri("http://127.0.0.1:5000")
-max_nf_eff = 4.0  # 出水氨氮控制阈值
-col_dic = {
-    "State": ["s_nh_eff", "s_o1", "s_nh1", "s_no1", "s_o2", "s_nh2", "s_no2", "s_o3", "s_nh3", "s_no3", "s_o4", "s_nh4", "s_no4", "s_o5", "s_nh5", "s_no5"],
-    "Control": ["kla3", "kla4", "kla5"],
-    "Disturbance": ["el_price"],
-    "Controlled": ["s_nh_eff", "chp1_el_kW", "chp2_el_kW"]
-}
+import tomllib
+with open("config.toml", "rb") as f:
+    cfg = tomllib.load(f)
+
+max_nf_eff = cfg["s_nh_eff_max"]  # 出水氨氮控制阈值
+col_dic = cfg["col_dic"]
 state_cols = col_dic["State"] + col_dic["Disturbance"]
 
 @dataclass
@@ -44,27 +43,22 @@ def get_env(d: dict) -> envi:
         el_price=d["el_price"]
     )
 
-def loss_func(data_real, current_price, max_nf_eff=4.0):
-    """
-    data_real: (1, h, 3) 反归一化后的真实物理量
-    current_price: 真实电价 (float)
-    """
-    s_nh = data_real[..., 0]                       
-    energy = data_real[..., 1] + data_real[..., 2]  # CHP 发电量
-    
-    # 能耗成本 (如果是发电，这里应该是负成本，用 - 号；如果是耗电则是正)
-    # 假设 chp 是发电，发电越多越能抵扣电费，这里用减法
-    energy_cost = -(energy * current_price).mean() 
-    
-    # 水质硬约束：超过 4.0 就重罚
-    violation = torch.relu(s_nh - max_nf_eff)      
-    quality_penalty = violation.pow(2).mean()
-    
-    # 软约束：接近 3.6 时轻微预警
-    soft_penalty = torch.relu(s_nh - 0.9 * max_nf_eff).pow(2).mean()
-    
-    # 权重可根据实际情况微调
-    return energy_cost + 10.0 * quality_penalty + 1.0 * soft_penalty
+def loss_func(data_real, current_price, kla_real=None,
+              s_nh_target=3.2, s_nh_limit=3.9,
+              w_track=30.0, w_peak=300.0, k_blower=0.1):
+    price_kwh = current_price / 1000.0
+    s_nh = data_real[..., 0]
+    chp  = data_real[..., 1] + data_real[..., 2]
+
+    revenue = (chp * price_kwh).mean()
+    blower  = (kla_real.sum(dim=-1) * price_kwh * k_blower).mean() \
+              if kla_real is not None else 0.0
+
+    track = (s_nh - s_nh_target).pow(2).mean()
+    peak  = s_nh.max(dim=-1).values
+    hard  = torch.relu(peak - s_nh_limit).pow(2).mean()
+
+    return -revenue + blower + w_track * track + w_peak * hard
 
 class MPCController(ControllerEM):
     def __init__(self, price_percentile, klas_init, kla_reduction, s_nh_threshold, biogas,
@@ -173,8 +167,8 @@ class MPCController(ControllerEM):
                 y_hat_real = y_hat_scaled * self.y_scale + self.y_mean
                 
                 # 使用真实物理量计算 Loss
-                loss_re = loss_func(y_hat_real, current_price)
-                
+                loss_re = loss_func(y_hat_real, current_price, kla_real=self.U.unsqueeze(0))
+
                 loss_re.backward()
                 self.opt.step()
 
@@ -277,14 +271,15 @@ class MPCDeployment():
                     y_hat_real = y_hat_scaled * self.y_scale + self.y_mean
                     
                     # 使用真实物理量计算 Loss
-                    loss_re = loss_func(y_hat_real, current_price)
+                    loss_re = loss_func(y_hat_real, current_price, kla_real=self.U.unsqueeze(0))
+
                     
                     loss_re.backward()
                     self.opt.step()
     
                     # 强制物理限制（KLa 不能断电，也不能无限大）
                     with torch.no_grad():
-                        self.U.clamp_(min=10.0, max=360.0)      
+                        self.U.clamp_(min=100.0, max=360.0)      
             self.model.eval()
             return self.U.detach()
     def get_state(self, data):
