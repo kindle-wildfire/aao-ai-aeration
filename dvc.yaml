@@ -1,0 +1,40 @@
+stages:
+  train:
+    cmd: pixi run python src/model/train.py
+    deps:
+      - src/model/train.py
+      - data/processed/train_data.csv
+      - config.toml
+    outs:
+      - reports/model.json
+  
+  regis:
+    cmd: pixi run python src/model/register.py
+    deps:
+      - reports/model.json
+      - src/model/register.py
+    outs:
+      - reports/registered_version.json
+
+  simulate:
+    cmd: pixi run python src/model/simulate.py
+    deps: 
+      - reports/model.json
+      - reports/registered_version.json
+    outs:
+      - reports/simulate.json
+
+  GX:
+    cmd: pixi run python src/data/GX.py
+    deps: 
+      - reports/simulate.json
+    outs:
+      - reports/data_validation.json
+
+  evaluate:
+    cmd: pixi run python src/model/evaluate.py
+    deps:
+      - reports/data_validation.json
+      - data/processed/train_data.csv
+    outs:
+      - reports/evaluate.json

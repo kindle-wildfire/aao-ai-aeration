@@ -9,7 +9,7 @@ with open("config.toml", "rb") as f:
 with open("reports/model.json") as f:
     metrics = json.load(f)
 run_id = metrics["run_id"]
-model_name =cfg["name"]
+model_name =cfg["model_name"]
 
 os.environ["NO_PROXY"] = "127.0.0.1,localhost"
 os.environ["no_proxy"] = "127.0.0.1,localhost"
@@ -48,7 +48,8 @@ with open("reports/registered_version.json", "w") as f:
             "version": result.version,
             "run_id": run_id,
             "data_version": data_version,
-            "model_version":result.version
+            "model_version":result.version,
+            "loss":metrics["loss"]
             },
         f,
         indent=2,

@@ -12,6 +12,7 @@ import mlflow.pytorch
 import joblib
 from src.model.network import SW, LSTMModel
 import tomllib
+print("get train config")
 with open("config.toml", "rb") as f:
     cfg = tomllib.load(f)
 FEAST_PARQUET_PATH = cfg["FEAST_PARQUET_PATH"]
@@ -24,8 +25,8 @@ col_dic = cfg["col_dic"]
 os.environ["NO_PROXY"] = "127.0.0.1,localhost"
 os.environ["no_proxy"] = "127.0.0.1,localhost"
 import yaml
-
-with open("data/raw/open_loop_data.csv.dvc") as f:
+print("get data version")
+with open(FEAST_PARQUET_PATH + ".dvc") as f:
     metadata = yaml.safe_load(f)["outs"][-1]["md5"]
 
 def main():

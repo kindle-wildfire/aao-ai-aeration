@@ -1,0 +1,54 @@
+schema: '2.0'
+stages:
+  train:
+    cmd: pixi run python src/model/train.py
+    deps:
+    - path: config.toml
+      hash: md5
+      md5: 52c48efd107a22b346a03e601ccbf53d
+      size: 1058
+    - path: data/processed/train_data.csv
+      hash: md5
+      md5: a9f03bd0cb420aac005765672b4414a1
+      size: 48541460
+    - path: src/model/train.py
+      hash: md5
+      md5: ecd757b076bd8301e754bdf7b561a49f
+      size: 5144
+    outs:
+    - path: reports/model.json
+      hash: md5
+      md5: 52d832b77927c19dacac0052954481eb
+      size: 74
+  regis:
+    cmd: pixi run python src/model/register.py
+    deps:
+    - path: reports/model.json
+      hash: md5
+      md5: 52d832b77927c19dacac0052954481eb
+      size: 74
+    - path: src/model/register.py
+      hash: md5
+      md5: 6673d1dfe72be49acd7c312f6966a0dd
+      size: 1574
+    outs:
+    - path: reports/registered_version.json
+      hash: md5
+      md5: bef3e84adf92ff67ff0fa7208dfcb591
+      size: 182
+  simulate:
+    cmd: pixi run python src/model/simulate.py
+    deps:
+    - path: reports/model.json
+      hash: md5
+      md5: 21c0cc90d8a9bf3ec19bf3c7889e11c6
+      size: 72
+    - path: reports/registered_version.json
+      hash: md5
+      md5: 211b58a7b0b489b9068ee75d93f5ba1e
+      size: 150
+    outs:
+    - path: reports/simulate.json
+      hash: md5
+      md5: 2910940c62539108f4a3e78d66363a2d
+      size: 437

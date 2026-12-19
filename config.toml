@@ -1,6 +1,7 @@
 FEAST_PARQUET_PATH = "data/raw/open_loop_data.csv"
 MODEL_DIR = "models/data_pro"
 DEVICE = "cuda:0"
+simulate_data_path = "None"
 max_nf_eff = 4.0
 tracking_uri = "http://127.0.0.1:5000"
 run_name = "aao_feast"
@@ -43,5 +44,7 @@ not_ne = ["s_nh_eff","s_o1","s_nh1"
           "kla4","kla5"]
 
 [app]
+MLFLOW_TRACKING_URI="http://mlflow-server:5000"
 ALIAS = "models:/aao_model@deployment"
-PATH = "data/pred_data/pred.db"
+PATH = "runtime/state.db"
+NH_EFF_LIMIT = 4.0

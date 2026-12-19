@@ -3,8 +3,9 @@
 authors = ["梁云泽 <kimdle_wlidfire@outlook.com>"]
 name = "aao-aiaeration"
 channels = ["conda-forge"]
+# ... 其他配置 ...
 platforms = [
-    { platform = "linux-64", cuda = "13.3" },
+    { name = "linux-64-cuda", platform = "linux-64", cuda = "13.3" },
 ]
 version = "0.1.0"
 

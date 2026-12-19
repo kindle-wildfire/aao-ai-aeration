@@ -1,61 +1,104 @@
 from pathlib import Path
-import time
-import pandas as pd
+import time, threading, sqlite3, tomllib
 import torch
-from fastapi import FastAPI
-
-from src.controller.mpc import MPCDeployment
+from fastapi import FastAPI, HTTPException
 from rich.console import Console
-import sqlite3
-import tomllib
+from controller.mpc_deployment import MPCDeployment
 
-with open("config.toml", "rb") as f:
-    cfg = tomllib.load(f)
-ALIAS = cfg["app"]["ALIAS"]
-DEVICE = torch.device(cfg["DEVICE"])
-PATH = Path(cfg["app"]["PATH"])
-# 连接数据库（文件不存在会自动创建)
-con = sqlite3.connect(PATH)
-cur = con.cursor()
-
-def info(msg):  console.print(f"[blue][INFO][/blue] {msg}")
-def warn(msg):  console.print(f"[yellow][WARN][/yellow] {msg}")
-# 创建表
-cur.execute('''
-    CREATE TABLE IF NOT EXISTS stocks (
-        s_o3 REAL,s_nh3 REAL,s_no3 REAL,s_o4 REAL,s_nh4 REAL,s_no4 REAL,s_o5 REAL,s_nh5 REAL,
-        s_no5 REAL,kla1 REAL,kla2 REAL,kla3 REAL,kla4 REAL,kla5 REAL,el_price REAL,chp1_el_kW REAL,chp2_el_kW REAL, event_timestamp REAL
-    )
-''')
-con.commit()
 console = Console()
-sql = f"""
-INSERT INTO stocks (s_nh_eff,s_o1,s_nh1,s_no1,s_o2,s_nh2,s_no2,s_o3,s_nh3,s_no3,s_o4,s_nh4,s_no4,s_o5,s_nh5,s_no5,kla1,kla2,kla3,kla4,kla5,el_price,chp1_el_kW,chp2_el_kW,event_timestamp)
-VALUES (:s_nh_eff,:s_o1,:s_nh1,:s_no1,:s_o2,:s_nh2,:s_no2,:s_o3,:s_nh3,:s_no3,:s_o4,:s_nh4,:s_no4,:s_o5,:s_nh5,:s_no5,:kla1,:kla2,:kla3,:kla4,:kla5,:el_price,:chp1_el_kW,:chp2_el_kW,:event_timestamp)
+def info(m): console.print(f"[blue][INFO][/blue] {m}")
+def warn(m): console.print(f"[yellow][WARN][/yellow] {m}")
+
+# 用 __file__ 定位配置，避免依赖 cwd
+BASE = Path(__file__).resolve().parent
+with open(BASE.parent / "config.toml", "rb") as f:
+    cfg = tomllib.load(f)
+
+ALIAS  = cfg["app"]["ALIAS"]
+DEVICE = torch.device(cfg["DEVICE"])
+DB_PATH = BASE.parent / cfg["app"]["PATH"]
+NH_LIMIT = cfg["app"].get("NH_EFF_LIMIT", 4.0)
+
+_lock = threading.Lock()
+con = sqlite3.connect(DB_PATH, check_same_thread=False)
+con.execute("PRAGMA journal_mode=WAL")
+cur = con.cursor()
+cur.execute("""
+CREATE TABLE IF NOT EXISTS stocks (
+    s_nh_eff REAL, s_o1 REAL, s_nh1 REAL, s_no1 REAL,
+    s_o2 REAL, s_nh2 REAL, s_no2 REAL,
+    s_o3 REAL, s_nh3 REAL, s_no3 REAL,
+    s_o4 REAL, s_nh4 REAL, s_no4 REAL,
+    s_o5 REAL, s_nh5 REAL, s_no5 REAL,
+    kla1 REAL, kla2 REAL, kla3 REAL, kla4 REAL, kla5 REAL,
+    el_price REAL, chp1_el_kW REAL, chp2_el_kW REAL,
+    event_timestamp REAL
+)
+""")
+con.commit()
+
+INSERT_SQL = """
+INSERT INTO stocks (s_nh_eff,s_o1,s_nh1,s_no1,s_o2,s_nh2,s_no2,
+                    s_o3,s_nh3,s_no3,s_o4,s_nh4,s_no4,
+                    s_o5,s_nh5,s_no5,
+                    kla1,kla2,kla3,kla4,kla5,
+                    el_price,chp1_el_kW,chp2_el_kW,event_timestamp)
+VALUES (:s_nh_eff,:s_o1,:s_nh1,:s_no1,:s_o2,:s_nh2,:s_no2,
+        :s_o3,:s_nh3,:s_no3,:s_o4,:s_nh4,:s_no4,
+        :s_o5,:s_nh5,:s_no5,
+        :kla1,:kla2,:kla3,:kla4,:kla5,
+        :el_price,:chp1_el_kW,:chp2_el_kW,:event_timestamp)
 """
 
+REQUIRED = {"s_nh_eff","s_o1","s_nh1","s_no1","s_o2","s_nh2","s_no2",
+            "s_o3","s_nh3","s_no3","s_o4","s_nh4","s_no4",
+            "s_o5","s_nh5","s_no5",
+            "el_price","chp1_el_kW","chp2_el_kW"}
 
-controller = MPCDeployment(ALIAS, device=DEVICE, eqo=10)
+# 启动时等待 MLflow 就绪
+controller = None
+for attempt in range(30):
+    try:
+        controller = MPCDeployment(ALIAS, device=DEVICE, eqo=10)
+        info(f"MLflow 模型加载成功 (attempt {attempt+1})")
+        break
+    except Exception as e:
+        warn(f"等待 MLflow/模型就绪: {e}")
+        time.sleep(2)
+if controller is None:
+    raise RuntimeError("无法加载 MPC 模型，放弃启动")
+
 app = FastAPI()
-d_row = {}
-kla_row = {}
+
 @app.post("/predict")
-def predicr(data: dict):
-    global df
-    result = controller.get_klas(data)
-    for i in range(5):
-        d_row[f"kla{i-1}"] = kla_row[f"kla{i-1}"] - result[i-2] if kla_row[f"kla{i-1}"]  and i-2 >= 0 else 0
-    kla_row["kla1"] = 0
-    kla_row["kla2"] = 0
-    kla_row["kla3"] = result[0]
-    kla_row["kla4"] = result[1]
-    kla_row["kla5"] = result[2]
-    info(f"当前的水质是{data},kla控制变化量是：{d_row}") if data["s_nh_eff"] <= 4.0 else warn(f"水池内部氨氮超标,当前的水质是{data},kla控制变化量是：{d_row}")
-    row = {**kla_row, **data, "event_timestamp":time.time}
-    cur.execute(sql, row)
-    con.commit()
-    info("数据已入库")
+def predict(data: dict):
+    missing = REQUIRED - data.keys()
+    if missing:
+        raise HTTPException(400, f"缺少字段: {sorted(missing)}")
+
+    try:
+        result = controller.get_klas(data)          # 返回 3 个 kla 值
+    except Exception as e:
+        warn(f"MPC 推理失败: {e}")
+        raise HTTPException(500, "controller error")
+
+    kla_row = {"kla1": 0.0, "kla2": 0.0,
+               "kla3": float(result[0]),
+               "kla4": float(result[1]),
+               "kla5": float(result[2])}
+
+    if data["s_nh_eff"] <= NH_LIMIT:
+        info(f"水质 OK: {data} → kla={kla_row}")
+    else:
+        warn(f"氨氮超标: nh_eff={data['s_nh_eff']} → kla={kla_row}")
+
+    row = {**kla_row, **data, "event_timestamp": time.time()}
+    with _lock:                                     # 串行写库
+        cur.execute(INSERT_SQL, row)
+        con.commit()
+
     return kla_row
+
 @app.get("/health")
 def health():
     return {"status": "ok"}
