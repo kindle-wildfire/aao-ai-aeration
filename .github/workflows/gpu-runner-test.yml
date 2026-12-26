@@ -1,0 +1,42 @@
+name: GPU Runner Test
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Test WSL2 GPU Runner
+    if: github.ref == 'refs/heads/master'
+    runs-on: [self-hosted, linux, x64, gpu-runner]
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Check Runner
+        run: |
+          echo "===== RUNNER ====="
+          whoami
+          uname -a
+          echo "PATH=$PATH"
+
+      - name: Check NVIDIA GPU
+        run: |
+          echo "===== NVIDIA GPU ====="
+          nvidia-smi
+
+      - name: Check Pixi
+        run: |
+          echo "===== PIXI ====="
+          pixi --version
+          pixi run python --version
+
+      - name: Check Docker
+        run: |
+          echo "===== DOCKER ====="
+          docker --version
+          docker info --format 'Docker Server: {{.ServerVersion}}'
+          docker compose version
