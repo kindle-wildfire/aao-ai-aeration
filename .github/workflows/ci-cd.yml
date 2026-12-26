@@ -1,36 +1,24 @@
 
-name: AAO CI-CD
+name: AAO CI and GPU Pipeline
 
 on:
-  # PR 只进行轻量检查
   pull_request:
     branches:
-      - main
+      - master
 
-  # 合并到 main 后执行完整流程
-  push:
-    branches:
-      - main
-
-  # 允许手动启动
   workflow_dispatch:
-
-# 防止多个训练任务同时运行
-concurrency:
-  group: aao-production
-  cancel-in-progress: false
 
 permissions:
   contents: read
 
+concurrency:
+  group: aao-pipeline-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
-
-  # =====================================
-  # 1. CI：代码检查
-  # =====================================
+  # 轻量 CI：不占用本地 GPU Runner
   ci:
-    name: Code Check
-
+    name: Code CI
     runs-on: ubuntu-latest
 
     steps:
@@ -42,131 +30,105 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Python Syntax Check
+      - name: Syntax Check
         run: |
           python -m compileall -q src
 
-  # =====================================
-  # 2. CT：DVC 模型流水线
-  # =====================================
-  pipeline:
-    name: DVC Pipeline
-
+  # 完整训练流水线：仅允许手动触发 master
+  gpu-pipeline:
+    name: GPU Training Pipeline
     needs: ci
-
-    # PR 不运行 GPU 训练
     if: >
-      github.event_name == 'push' ||
-      (
-        github.event_name == 'workflow_dispatch' &&
-        github.ref == 'refs/heads/main'
-      )
+      github.event_name == 'workflow_dispatch' &&
+      github.ref == 'refs/heads/master'
 
-    # 使用自己的 GPU 机器
     runs-on: [self-hosted, linux, x64]
-
-    timeout-minutes: 240
+    timeout-minutes: 360
 
     env:
       MLFLOW_TRACKING_URI: http://127.0.0.1:5000
       PYTHONUNBUFFERED: "1"
 
     steps:
-
       - name: Checkout
         uses: actions/checkout@v4
         with:
           clean: false
 
       - name: Check Environment
+        shell: bash
         run: |
-          pixi --version
-          docker --version
-          docker compose version
+          set -e
+          echo "=== GPU ==="
           nvidia-smi
 
-      # 启动现有 MLflow 服务
-      - name: Start MLflow
+          echo "=== Docker ==="
+          docker --version
+          docker compose version
+
+          echo "=== Pixi ==="
+          pixi --version
+
+          echo "=== DVC ==="
+          pixi run dvc --version
+
+      - name: Check MLflow
+        shell: bash
         run: |
-          test -n "$AAO_DEPLOY_DIR"
+          set -e
+          curl --fail --silent \
+            "$MLFLOW_TRACKING_URI/health" \
+            || {
+              echo "MLflow is not available"
+              exit 1
+            }
 
-          docker compose \
-            -f "$AAO_DEPLOY_DIR/docker-compose.yml" \
-            up -d mlflow
-
-          for i in $(seq 1 30); do
-            if curl -fsS http://127.0.0.1:5000/health \
-              >/dev/null; then
-              echo "MLflow is ready"
-              exit 0
-            fi
-            sleep 2
-          done
-
-          echo "MLflow startup failed"
-          exit 1
-
-      # 安装 Pixi 环境
       - name: Install Environment
+        run: pixi install
+
+      - name: Restore DVC Outputs
+        run: pixi run dvc checkout
+
+      - name: Check Training Data
+        shell: bash
         run: |
-          pixi install
+          set -e
+          test -s data/processed/train_data.csv
+          echo "Training data exists."
 
-      # 检查代码语法
-      - name: Syntax Check
-        run: |
-          pixi run python -m compileall -q src
+      - name: Check Python Syntax
+        run: pixi run python -m compileall -q src
 
-      # 获取 DVC 数据
-      # 如果已经有配置好的 DVC Remote，启用下一行
-      # - name: DVC Pull
-      #   run: pixi run dvc pull
-
-      # 执行完整模型流水线
       - name: Run DVC Pipeline
+        run: pixi run dvc repro
+
+      - name: Verify Evaluation
+        shell: bash
         run: |
-          pixi run dvc repro
+          set -e
 
-      # =================================
-      # 3. CD：更新推理服务
-      # =================================
+          test -s reports/evaluate.json
 
-      - name: Update Deployment Code
-        run: |
-          git -C "$AAO_DEPLOY_DIR" fetch origin main
-          git -C "$AAO_DEPLOY_DIR" reset --hard origin/main
+          pixi run python - <<'PY'
+          import json
+          from pathlib import Path
 
-      - name: Install Deployment Environment
-        run: |
-          cd "$AAO_DEPLOY_DIR"
-          pixi install
+          path = Path("reports/evaluate.json")
+          result = json.loads(path.read_text(encoding="utf-8"))
 
-      - name: Restart FastAPI
-        run: |
-          docker compose \
-            -f "$AAO_DEPLOY_DIR/docker-compose.yml" \
-            up -d --no-deps serving
+          print(json.dumps(result, indent=2, ensure_ascii=False))
 
-      # =================================
-      # 4. 部署后检查
-      # =================================
+          if result.get("success") is not True:
+              raise SystemExit("Evaluation failed.")
 
-      - name: Health Check
-        run: |
-          for i in $(seq 1 30); do
-            if curl -fsS \
-              http://127.0.0.1:8000/openapi.json \
-              >/dev/null; then
+          print("Evaluation passed.")
+          PY
 
-              echo "FastAPI is healthy"
-              exit 0
-            fi
-
-            sleep 2
-          done
-
-          docker compose \
-            -f "$AAO_DEPLOY_DIR/docker-compose.yml" \
-            logs --tail=100 serving
-
-          echo "FastAPI deployment failed"
-          exit 1
+      - name: Upload Pipeline Reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: aao-pipeline-reports
+          path: reports/
+          if-no-files-found: warn
+          retention-days: 30
