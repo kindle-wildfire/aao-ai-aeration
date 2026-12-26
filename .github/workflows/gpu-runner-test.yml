@@ -32,6 +32,7 @@ jobs:
       - name: Check Pixi
         run: |
           echo "===== PIXI ====="
+          cd /home/kindle/project/PYTHON/aao-ai-aeration
           pixi --version
           pixi run python --version
 
