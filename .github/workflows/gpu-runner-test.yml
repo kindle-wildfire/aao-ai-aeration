@@ -17,9 +17,6 @@ jobs:
     runs-on: [self-hosted, linux, x64]
 
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
       - name: Check Runner
         run: |
           echo "===== RUNNER ====="
