@@ -30,6 +30,7 @@ tenacity = ">=7,<9"
 pip = ">=24,<26"
 setuptools = "<82"
 importlib-metadata = ">=7.0,<10"
+pytest = ">=9.2.0,<10"
 
 [pypi-dependencies]
 dvc = ">=3.67.1,<4"

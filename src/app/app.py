@@ -50,17 +50,15 @@ VALUES (:s_nh_eff,:s_o1,:s_nh1,:s_no1,:s_o2,:s_nh2,:s_no2,
         :el_price,:chp1_el_kW,:chp2_el_kW,:event_timestamp)
 """
 
-REQUIRED = {"s_nh_eff","s_o1","s_nh1","s_no1","s_o2","s_nh2","s_no2",
-            "s_o3","s_nh3","s_no3","s_o4","s_nh4","s_no4",
-            "s_o5","s_nh5","s_no5",
-            "el_price","chp1_el_kW","chp2_el_kW"}
-
+REQUIRED = cfg["app"]["REQUIRED"]
+ready_ = "not ready"
 # 启动时等待 MLflow 就绪
 controller = None
 for attempt in range(30):
     try:
         controller = MPCDeployment(ALIAS, device=DEVICE, eqo=10)
         info(f"MLflow 模型加载成功 (attempt {attempt+1})")
+        ready_ = "ready"
         break
     except Exception as e:
         warn(f"等待 MLflow/模型就绪: {e}")
@@ -98,6 +96,10 @@ def predict(data: dict):
         con.commit()
 
     return kla_row
+
+@app.get("/ready")
+def ready():
+    return{"ready":ready_}
 
 @app.get("/health")
 def health():
