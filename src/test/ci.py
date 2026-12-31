@@ -1,3 +1,4 @@
+import os
 import random
 import tomllib
 import torch
@@ -6,6 +7,19 @@ from mlflow.pyfunc import PyFuncModel
 with open("config.toml", "rb") as f:
     cfg = tomllib.load(f)
 # model单元测试
+
+# Load configuration
+with open("config.toml", "rb") as f:
+    cfg = tomllib.load(f)
+
+# Configure MLflow
+tracking_uri = os.getenv(
+    "MLFLOW_TRACKING_URI",
+    "http://localhost:5000"
+)
+
+mlflow.set_tracking_uri(tracking_uri)
+
 
 # model的指针加载
 model = mlflow.pyfunc.load_model(cfg["app"]["ALIAS"])
