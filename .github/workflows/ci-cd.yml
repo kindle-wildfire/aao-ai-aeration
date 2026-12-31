@@ -1,11 +1,17 @@
 
+
 name: AAO CI/CD
 
 on:
   push:
-    branches: [master]
+    branches:
+      - master
+
   pull_request:
-    branches: [master]
+    branches:
+      - master
+
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -15,34 +21,65 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # =====================================
+  # =========================================
   # CI: Continuous Integration
-  # =====================================
+  # =========================================
   ci:
     name: CI - Test Application
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
 
-    runs-on: [self-hosted, Linux, X64]
-    timeout-minutes: 20
+    env:
+      MLFLOW_TRACKING_URI: http://localhost:5000
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Check Pixi
-        run: pixi --version
+      - name: Install Pixi
+        uses: prefix-dev/setup-pixi@v0.8.8
+        with:
+          pixi-version: v0.78.0
 
       - name: Install Environment
         run: pixi install
 
-      - name: Validate Compose Configuration
+      - name: Check Environment
+        run: |
+          pixi --version
+          pixi run python --version
+
+      - name: Validate Compose
         run: docker compose config -q
+
+      - name: Start MLflow
+        run: docker compose up -d mlflow
+
+      - name: Wait for MLflow
+        run: |
+          for i in {1..60}; do
+            if curl -fsS http://localhost:5000/health; then
+              echo "MLflow is ready"
+              exit 0
+            fi
+
+            sleep 3
+          done
+
+          echo "MLflow startup failed"
+          docker compose logs mlflow
+          exit 1
 
       - name: Run CI Tests
         run: pixi run python src/test/ci.py
 
-  # =====================================
+      - name: Cleanup
+        if: always()
+        run: docker compose down -v
+
+  # =========================================
   # CD: Continuous Deployment
-  # =====================================
+  # =========================================
   cd:
     name: CD - Deploy and Verify
 
@@ -52,24 +89,31 @@ jobs:
       github.event_name == 'push' &&
       github.ref == 'refs/heads/master'
 
-    runs-on: [self-hosted, Linux, X64]
-    timeout-minutes: 20
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    env:
+      MLFLOW_TRACKING_URI: http://localhost:5000
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Check GPU
-        run: nvidia-smi
+      - name: Install Pixi
+        uses: prefix-dev/setup-pixi@v0.8.8
+        with:
+          pixi-version: v0.78.0
 
-      - name: Validate Compose Configuration
+      - name: Install Environment
+        run: pixi install
+
+      - name: Validate Compose
         run: docker compose config -q
 
       - name: Start Services
         run: docker compose up -d
 
       - name: Wait for MLflow
-        timeout-minutes: 3
         run: |
           for i in {1..60}; do
             if curl -fsS http://localhost:5000/health; then
@@ -83,22 +127,21 @@ jobs:
           echo "MLflow startup failed"
           exit 1
 
-      - name: Wait for Serving
-        timeout-minutes: 3
+      - name: Wait for AAO API
         run: |
           for i in {1..60}; do
             if curl -fsS http://localhost:8000/health; then
-              echo "Serving is ready"
+              echo "AAO API is ready"
               exit 0
             fi
 
             sleep 3
           done
 
-          echo "Serving startup failed"
+          echo "AAO API startup failed"
           exit 1
 
-      - name: Deployment Verification
+      - name: Run Deployment Tests
         run: pixi run python src/test/cd.py
 
       - name: Collect Logs
@@ -106,6 +149,10 @@ jobs:
         run: |
           docker compose ps
           docker compose logs --tail=200
+
+      - name: Cleanup
+        if: always()
+        run: docker compose down
 
       - name: Deployment Success
         if: success()
