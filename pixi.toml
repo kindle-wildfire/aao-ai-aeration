@@ -1,16 +1,20 @@
-
 [workspace]
 authors = ["梁云泽 <kimdle_wlidfire@outlook.com>"]
 name = "aao-aiaeration"
 channels = ["conda-forge"]
-platforms = ["linux-64"]
+
+platforms = [
+    "linux-64",
+    { name = "linux-64-cuda", platform = "linux-64", cuda = "13.3" },
+]
+
 version = "0.1.0"
 
-[tasks]
 
-# =========================================
+# ============================================================
 # Default environment: CPU
-# =========================================
+# ============================================================
+
 [dependencies]
 protobuf = ">=5.26.1,<6"
 python = "3.12.*"
@@ -28,21 +32,27 @@ setuptools = "<82"
 importlib-metadata = ">=7.0,<10"
 pytest = ">=9.2.0,<10"
 
-# =========================================
-# CUDA feature: GPU
-# =========================================
+
+# ============================================================
+# CUDA feature
+# ============================================================
+
+# CPU feature
+[feature.cpu]
+platforms = ["linux-64"]
+
+[feature.cpu.dependencies]
+pytorch-cpu = "*"
+
 [feature.cuda]
 platforms = ["linux-64-cuda"]
 
-[feature.cuda.system-requirements]
-cuda = "13.3"
-
 [feature.cuda.dependencies]
 pytorch-gpu = "*"
-
-# =========================================
+# ============================================================
 # PyPI dependencies
-# =========================================
+# ============================================================
+
 [pypi-dependencies]
 dvc = ">=3.67.1,<4"
 great-expectations = ">=1.24.1,<2"
@@ -53,11 +63,14 @@ alembic = ">=1.13,<2"
 bsm2-python = "*"
 ipykernel = "*"
 MatRepr = "*"
-fastapi = ">=0.162.0, <0.163"
+fastapi = ">=0.162.0,<0.163"
 uvicorn = "*"
 
-# =========================================
+
+# ============================================================
 # Environments
-# =========================================
+# ============================================================
+
 [environments]
+default = { features = ["cpu"] }
 cuda = { features = ["cuda"] }
